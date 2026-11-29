@@ -4,7 +4,7 @@
  * can mutate, cross over, and specialize policies per split segment.
  */
 
-export const STRATEGY_VERSION = "v03-balanced-scaling";
+export const STRATEGY_VERSION = "v04-storage-unblocker";
 
 export const DEFAULT_PARAMS = {
   // Decision cadence (in game ticks; 5 ticks = 1 real second)
@@ -516,19 +516,13 @@ function handleCrafting(inst, params) {
     if (amt > 0) inst.craft("blueprint", Math.min(amt, 4));
   }
 
-  // 3. Industrial overflow & demand-driven crafting (beams/slabs/plates/scaffolds/gears)
-  if (
-    resVal(g, "wood") >= resMax(g, "wood") * params.craftCapRatio ||
-    (bldVal(g, "warehouse") < 3 && resVal(g, "beam") < 20 && resVal(g, "wood") > 500)
-  ) {
-    const amt = Math.max(1, Math.floor((resVal(g, "wood") * 0.35) / 175));
+  // 3. Industrial overflow crafting (never drain below cap unless overflow!)
+  if (resVal(g, "wood") >= resMax(g, "wood") * params.craftCapRatio) {
+    const amt = Math.max(1, Math.floor((resVal(g, "wood") * 0.25) / 175));
     inst.craft("beam", amt);
   }
-  if (
-    resVal(g, "minerals") >= resMax(g, "minerals") * params.craftCapRatio ||
-    (bldVal(g, "warehouse") < 3 && resVal(g, "slab") < 10 && resVal(g, "minerals") > 600)
-  ) {
-    const amt = Math.max(1, Math.floor((resVal(g, "minerals") * 0.35) / 250));
+  if (resVal(g, "minerals") >= resMax(g, "minerals") * params.craftCapRatio) {
+    const amt = Math.max(1, Math.floor((resVal(g, "minerals") * 0.25) / 250));
     inst.craft("slab", amt);
   }
   if (resVal(g, "coal") >= resMax(g, "coal") * 0.75 && resVal(g, "iron") >= 100) {
@@ -630,6 +624,16 @@ function handleDiplomacyAndReligion(inst, params) {
   }
 }
 
+function isBlockedByCap(g, prices) {
+  if (!prices) return false;
+  for (let i = 0; i < prices.length; i++) {
+    const p = prices[i];
+    const m = resMax(g, p.name);
+    if (m > 0 && p.val > m) return true;
+  }
+  return false;
+}
+
 function handlePurchases(inst, params) {
   const g = inst.game;
 
@@ -670,12 +674,35 @@ function handlePurchases(inst, params) {
     }
   }
 
-  // 3. Storage Cap Unblocker for next tech (prioritize without starving core economy)
+  // 3. Storage Cap Unblocker for next tech & core buildings
   let needSciCap = false;
   if (nextTech && nextTech.prices) {
     const sciReq = nextTech.prices.find((p) => p.name === "science")?.val || 0;
     if (sciReq > resMax(g, "science")) {
       needSciCap = true;
+    }
+  }
+
+  // Check if any key scaling building is hard-blocked by wood/minerals/iron storage cap
+  let needStorage =
+    resVal(g, "wood") >= resMax(g, "wood") * 0.88 ||
+    resVal(g, "minerals") >= resMax(g, "minerals") * 0.88 ||
+    resVal(g, "iron") >= resMax(g, "iron") * 0.88;
+  for (const keyBld of ["hut", "logHouse", "workshop", "academy", "amphitheatre", "observatory", "oilWell"]) {
+    const meta = g.bld.get(keyBld);
+    if (meta && meta.unlocked && isBlockedByCap(g, g.bld.getPrices(keyBld))) {
+      needStorage = true;
+      break;
+    }
+  }
+  if (needStorage) {
+    if (inst.buyBuilding("barn")) return;
+    if (inst.buyBuilding("warehouse")) return;
+    if (inst.buyBuilding("harbor")) return;
+    // If barn itself is affordable-within-cap, save wood/minerals for it instead of spending elsewhere
+    const barnMeta = g.bld.get("barn");
+    if (barnMeta && barnMeta.unlocked && !isBlockedByCap(g, g.bld.getPrices("barn")) && bldVal(g, "barn") < params.targetBarns) {
+      return;
     }
   }
 
@@ -691,7 +718,7 @@ function handlePurchases(inst, params) {
   const acadCap = Math.min(params.targetAcademies, Math.max(3, wsVal * 2 + 2));
   const libCap = Math.min(params.targetLibraries, bldVal(g, "academy") * 2 + 12);
 
-  // Always prioritize kittens, craft ratio, culture (for manuscripts), and storage caps
+  // Build ordered priority targets and SAVE for the first affordable-within-cap priority building
   const ladder = [
     ["hut", params.targetHuts],
     ["logHouse", params.targetLogHouses],
@@ -729,20 +756,23 @@ function handlePurchases(inst, params) {
     ["field", params.maxFields]
   ];
 
-  // Prioritize storage if any primary resource is near cap
-  if (
-    resVal(g, "wood") >= resMax(g, "wood") * 0.9 ||
-    resVal(g, "minerals") >= resMax(g, "minerals") * 0.9 ||
-    resVal(g, "iron") >= resMax(g, "iron") * 0.9
-  ) {
-    inst.buyBuilding("barn");
-    inst.buyBuilding("warehouse");
-    inst.buyBuilding("harbor");
-  }
-
-  for (const [name, cap] of ladder) {
-    if (bldVal(g, name) < cap) {
-      inst.buyBuilding(name);
+  // Try to buy the highest-priority feasible building; if a top-5 priority building is unlocked
+  // and within storage cap (just waiting on minerals/wood), save for it rather than draining on lower items!
+  let savedForTop = false;
+  for (let i = 0; i < ladder.length; i++) {
+    const [name, cap] = ladder[i];
+    const meta = g.bld.get(name);
+    if (!meta || !meta.unlocked || meta.val >= cap) continue;
+    const prices = g.bld.getPrices(name);
+    if (isBlockedByCap(g, prices)) continue;
+    if (inst.buyBuilding(name)) return;
+    // Save for our top critical bottleneck if it doesn't require crafted/unproduced resources
+    if (i < 6 && !savedForTop) {
+      const allProducing = prices.every((p) => resVal(g, p.name) >= p.val || resRate(g, p.name) > 0);
+      if (allProducing) {
+        savedForTop = true;
+        return;
+      }
     }
   }
 }
