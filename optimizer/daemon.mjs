@@ -185,7 +185,8 @@ async function main() {
       // Build candidate batch for this wave
       const jobs = [];
       if (waveNum === 1) {
-        // Wave 1: baseline + 3 exploratory mutations across first 2 seeds so Grafana populates fast
+        // Wave 1: fast warm-start sprint (30 game-years) to lock in early S1-S3 splits & populate Grafana quickly
+        const warmTicks = Math.min(MAX_TICKS, 30 * 4000);
         const cands = [
           { label: "w1-baseline", params: { ...DEFAULT_PARAMS } },
           { label: "w1-mut-a", params: mutateParams(DEFAULT_PARAMS, () => metaRng.next(), 0.35, 0.25) },
@@ -199,7 +200,7 @@ async function main() {
               params: c.params,
               seed,
               category,
-              maxTicks: MAX_TICKS,
+              maxTicks: warmTicks,
               recordTrajectory: seed === MULTI_SEEDS[0],
               recordTrace: seed === MULTI_SEEDS[0]
             });
