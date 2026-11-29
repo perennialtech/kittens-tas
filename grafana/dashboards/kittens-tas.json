@@ -183,12 +183,12 @@
         {
           "refId": "A",
           "format": "table",
-          "rawSql": "SELECT game_year, kittens AS \"Run A Kittens\", ROUND(faith_bonus_pct::numeric, 1) AS \"Run A Faith %\" FROM run_trajectories WHERE run_id = CASE WHEN '$run_a' ~ '^[0-9]+$' THEN '$run_a'::bigint ELSE (SELECT id FROM runs WHERE campaign = '$campaign' AND EXISTS (SELECT 1 FROM run_trajectories t WHERE t.run_id = runs.id) ORDER BY completed DESC, furthest_split_order DESC, end_ticks ASC LIMIT 1) END ORDER BY game_year;"
+          "rawSql": "SELECT game_year, kittens AS \"Run A Kittens\", ROUND(faith_bonus_pct::numeric, 1) AS \"Run A Faith %\" FROM run_trajectories WHERE run_id = COALESCE(NULLIF(regexp_replace('$run_a', '[^0-9]', '', 'g'), '')::bigint, (SELECT id FROM runs WHERE campaign = '$campaign' AND EXISTS (SELECT 1 FROM run_trajectories t WHERE t.run_id = runs.id) ORDER BY completed DESC, furthest_split_order DESC, end_ticks ASC LIMIT 1)) ORDER BY game_year;"
         },
         {
           "refId": "B",
           "format": "table",
-          "rawSql": "SELECT game_year, kittens AS \"Run B Kittens\" FROM run_trajectories WHERE run_id = CASE WHEN '$run_b' ~ '^[0-9]+$' THEN '$run_b'::bigint ELSE (SELECT id FROM runs WHERE campaign = '$campaign' AND EXISTS (SELECT 1 FROM run_trajectories t WHERE t.run_id = runs.id) ORDER BY id ASC LIMIT 1) END ORDER BY game_year;"
+          "rawSql": "SELECT game_year, kittens AS \"Run B Kittens\" FROM run_trajectories WHERE run_id = COALESCE(NULLIF(regexp_replace('$run_b', '[^0-9]', '', 'g'), '')::bigint, (SELECT id FROM runs WHERE campaign = '$campaign' AND EXISTS (SELECT 1 FROM run_trajectories t WHERE t.run_id = runs.id) ORDER BY id ASC LIMIT 1)) ORDER BY game_year;"
         }
       ],
       "options": {
@@ -206,7 +206,7 @@
         {
           "refId": "A",
           "format": "table",
-          "rawSql": "SELECT game_year, ROUND(wood_rate::numeric, 2) AS \"Wood/s\", ROUND(minerals_rate::numeric, 2) AS \"Minerals/s\", ROUND(science_rate::numeric, 2) AS \"Science/s\", ROUND(iron_rate::numeric, 2) AS \"Iron/s\" FROM run_trajectories WHERE run_id = CASE WHEN '$run_a' ~ '^[0-9]+$' THEN '$run_a'::bigint ELSE (SELECT id FROM runs WHERE campaign = '$campaign' AND EXISTS (SELECT 1 FROM run_trajectories t WHERE t.run_id = runs.id) ORDER BY completed DESC, furthest_split_order DESC, end_ticks ASC LIMIT 1) END ORDER BY game_year;"
+          "rawSql": "SELECT game_year, ROUND(wood_rate::numeric, 2) AS \"Wood/s\", ROUND(minerals_rate::numeric, 2) AS \"Minerals/s\", ROUND(science_rate::numeric, 2) AS \"Science/s\", ROUND(iron_rate::numeric, 2) AS \"Iron/s\" FROM run_trajectories WHERE run_id = COALESCE(NULLIF(regexp_replace('$run_a', '[^0-9]', '', 'g'), '')::bigint, (SELECT id FROM runs WHERE campaign = '$campaign' AND EXISTS (SELECT 1 FROM run_trajectories t WHERE t.run_id = runs.id) ORDER BY completed DESC, furthest_split_order DESC, end_ticks ASC LIMIT 1)) ORDER BY game_year;"
         }
       ],
       "options": {
