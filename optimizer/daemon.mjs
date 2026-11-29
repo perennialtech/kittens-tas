@@ -253,7 +253,60 @@ async function main() {
         }
       }
 
-      const results = await Promise.all(jobs.map((j) => pool.submit(j)));
+      // Create generation row upfront so individual runs stream live to Grafana as each finishes
+      const sobBefore = await db.getSumOfBestTicks(CAMPAIGN);
+      const genId = await db.insertGeneration({
+        campaign: CAMPAIGN,
+        strategyVersion: STRATEGY_VERSION,
+        category,
+        waveNum,
+        bestEndTicks: MAX_TICKS,
+        meanEndTicks: MAX_TICKS,
+        p90EndTicks: MAX_TICKS,
+        godSeedTicks: MAX_TICKS,
+        cursedSeedTicks: MAX_TICKS,
+        sumOfBestTicks: sobBefore || 0,
+        runsEvaluated: 0,
+        simYearsPerSec: 0,
+        notes: `${category} wave (in progress: 0/${jobs.length})`
+      });
+
+      let newWrs = 0;
+      let doneCount = 0;
+      const results = await Promise.all(
+        jobs.map(async (j) => {
+          const r = await pool.submit(j);
+          const { runId, isWr } = await db.insertRun({
+            generationId: genId,
+            campaign: CAMPAIGN,
+            strategyVersion: STRATEGY_VERSION,
+            category: r.category,
+            candidateLabel: r.candidateLabel,
+            seed: r.seed,
+            completed: r.result.completed,
+            endTicks: r.result.endTicks,
+            splits: r.result.splits,
+            kittensPeak: r.result.kittensPeak,
+            capWastePct: r.result.capWastePct,
+            rngEvents: r.result.rngEvents,
+            params: r.params,
+            trajectory: r.result.trajectory,
+            trace: r.result.trace
+          });
+          doneCount++;
+          if (isWr) newWrs++;
+          const splitSummary = Object.entries(r.result.splits)
+            .map(([k, t]) => `${k.slice(0, 2)}:${(t / 4000).toFixed(1)}y`)
+            .join(" ");
+          console.log(
+            `[wave ${waveNum} ${doneCount}/${jobs.length}] run=#${runId} ${r.candidateLabel} seed=${r.seed} ` +
+              `done=${r.result.completed} end=${r.result.endYears.toFixed(2)}y kittens=${r.result.kittensPeak} ` +
+              `starved=${r.result.rngEvents.starvedKittens} ${isWr ? "*NEW WR* " : ""}[${splitSummary}]`
+          );
+          return r;
+        })
+      );
+
       const waveSec = Math.max(0.001, (performance.now() - waveStart) / 1000);
       const totalGameYears = results.reduce((s, r) => s + r.result.endYears, 0);
       const simYrPerSec = totalGameYears / waveSec;
@@ -273,51 +326,33 @@ async function main() {
       const meanEndTicks = endTicksArr.reduce((a, b) => a + b, 0) / endTicksArr.length;
       const p90Idx = Math.min(endTicksArr.length - 1, Math.floor(endTicksArr.length * 0.9));
       const p90EndTicks = endTicksArr[p90Idx];
-      const sobBefore = await db.getSumOfBestTicks(CAMPAIGN);
-
-      const genId = await db.insertGeneration({
-        campaign: CAMPAIGN,
-        strategyVersion: STRATEGY_VERSION,
-        category,
-        waveNum,
-        bestEndTicks,
-        meanEndTicks,
-        p90EndTicks,
-        godSeedTicks: bestEndTicks,
-        cursedSeedTicks,
-        sumOfBestTicks: sobBefore || bestEndTicks,
-        runsEvaluated: results.length,
-        simYearsPerSec: simYrPerSec,
-        notes: `${category} wave (${results.length} runs, ${simYrPerSec.toFixed(2)} game-yr/s)`
-      });
-
-      let newWrs = 0;
-      for (const r of results) {
-        const { isWr } = await db.insertRun({
-          generationId: genId,
-          campaign: CAMPAIGN,
-          strategyVersion: STRATEGY_VERSION,
-          category: r.category,
-          candidateLabel: r.candidateLabel,
-          seed: r.seed,
-          completed: r.result.completed,
-          endTicks: r.result.endTicks,
-          splits: r.result.splits,
-          kittensPeak: r.result.kittensPeak,
-          capWastePct: r.result.capWastePct,
-          rngEvents: r.result.rngEvents,
-          params: r.params,
-          trajectory: r.result.trajectory,
-          trace: r.result.trace
-        });
-        if (isWr) newWrs++;
-      }
-
-      // Update generation's sum_of_best_ticks now that runs are persisted
       const sobAfter = await db.getSumOfBestTicks(CAMPAIGN);
+
       await db.pool.query(
-        "UPDATE generations SET sum_of_best_ticks = $1, sum_of_best_years = $2 WHERE id = $3",
-        [sobAfter, sobAfter / 4000, genId]
+        `UPDATE generations SET
+           best_end_ticks = $1, best_end_years = $2,
+           mean_end_ticks = $3, mean_end_years = $4,
+           p90_end_ticks = $5, p90_end_years = $6,
+           god_seed_ticks = $7, cursed_seed_ticks = $8,
+           sum_of_best_ticks = $9, sum_of_best_years = $10,
+           runs_evaluated = $11, sim_years_per_sec = $12, notes = $13
+         WHERE id = $14`,
+        [
+          bestEndTicks,
+          bestEndTicks / 4000,
+          meanEndTicks,
+          meanEndTicks / 4000,
+          p90EndTicks,
+          p90EndTicks / 4000,
+          bestEndTicks,
+          cursedSeedTicks,
+          sobAfter,
+          sobAfter / 4000,
+          results.length,
+          simYrPerSec,
+          `${category} wave (${results.length} runs, ${simYrPerSec.toFixed(2)} game-yr/s)`,
+          genId
+        ]
       );
 
       // Update elite archive
