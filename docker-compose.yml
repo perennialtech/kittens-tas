@@ -1,0 +1,77 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: kittens-tas-postgres
+    restart: unless-stopped
+    cpus: "${POSTGRES_CPUS:-0.35}"
+    mem_limit: "${POSTGRES_MEM_LIMIT:-512m}"
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-kittens_tas}"
+      POSTGRES_USER: "${POSTGRES_USER:-kittens_tas}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
+    volumes:
+      - "${STACK_DATA_DIR:-./data}/postgres:/var/lib/postgresql/data"
+      - "${STACK_REPO_DIR:-.}/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kittens_tas} -d ${POSTGRES_DB:-kittens_tas}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - kittens_tas
+
+  grafana:
+    image: grafana/grafana-oss:11.6.0
+    container_name: kittens-tas-grafana
+    restart: unless-stopped
+    cpus: "${GRAFANA_CPUS:-0.25}"
+    mem_limit: "${GRAFANA_MEM_LIMIT:-512m}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GF_SERVER_ROOT_URL: "${GF_SERVER_ROOT_URL:-https://grafana.fontaine.app}"
+      GF_SECURITY_ADMIN_USER: "${GF_SECURITY_ADMIN_USER:-admin}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GF_SECURITY_ADMIN_PASSWORD:?GF_SECURITY_ADMIN_PASSWORD is required}"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: "/var/lib/grafana/dashboards/kittens-tas.json"
+      GF_USERS_DEFAULT_THEME: "dark"
+      POSTGRES_DB: "${POSTGRES_DB:-kittens_tas}"
+      POSTGRES_USER: "${POSTGRES_USER:-kittens_tas}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+    volumes:
+      - "${STACK_DATA_DIR:-./data}/grafana:/var/lib/grafana"
+      - "${STACK_REPO_DIR:-.}/grafana/provisioning:/etc/grafana/provisioning:ro"
+      - "${STACK_REPO_DIR:-.}/grafana/dashboards:/var/lib/grafana/dashboards:ro"
+    networks:
+      - kittens_tas
+      - caddy-direct_services
+
+  optimizer:
+    image: node:22-alpine
+    container_name: kittens-tas-optimizer
+    restart: unless-stopped
+    cpus: "${OPTIMIZER_CPUS:-1.40}"
+    mem_limit: "${OPTIMIZER_MEM_LIMIT:-2560m}"
+    working_dir: /app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgres://${POSTGRES_USER:-kittens_tas}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-kittens_tas}"
+      OPTIMIZER_WORKERS: "${OPTIMIZER_WORKERS:-2}"
+      OPTIMIZER_CAMPAIGN: "${OPTIMIZER_CAMPAIGN:-orbital-launch}"
+      OPTIMIZER_MODE: "${OPTIMIZER_MODE:-continuous}"
+      OPTIMIZER_WAVE_PAUSE_MS: "${OPTIMIZER_WAVE_PAUSE_MS:-2000}"
+    volumes:
+      - "${STACK_REPO_DIR:-.}:/app"
+    command: ["sh", "-c", "if [ ! -d node_modules/pg ]; then npm ci --omit=dev --no-audit --no-fund || npm install --omit=dev --no-audit --no-fund; fi && if [ ! -f .kg-cache/game.js ]; then node scripts/fetch-kg.mjs; fi && exec node optimizer/daemon.mjs"]
+    networks:
+      - kittens_tas
+
+networks:
+  kittens_tas:
+    driver: bridge
+  caddy-direct_services:
+    external: true

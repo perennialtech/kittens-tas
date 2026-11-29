@@ -1,0 +1,268 @@
+{
+  "uid": "kittens-tas-main",
+  "title": "Kittens Game TAS Command Center",
+  "tags": ["kittens-game", "tas", "speedrun"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "editable": true,
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "campaign",
+        "label": "Campaign",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+        "query": "SELECT DISTINCT campaign FROM runs ORDER BY 1;",
+        "current": { "text": "orbital-launch", "value": "orbital-launch" },
+        "refresh": 2
+      },
+      {
+        "name": "run_a",
+        "label": "Compare Run A",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+        "query": "SELECT id FROM runs WHERE campaign = '$campaign' AND EXISTS (SELECT 1 FROM run_trajectories t WHERE t.run_id = runs.id) ORDER BY is_wr DESC, end_ticks ASC LIMIT 25;",
+        "refresh": 2
+      },
+      {
+        "name": "run_b",
+        "label": "Compare Run B",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+        "query": "SELECT id FROM runs WHERE campaign = '$campaign' AND EXISTS (SELECT 1 FROM run_trajectories t WHERE t.run_id = runs.id) ORDER BY id ASC LIMIT 25;",
+        "refresh": 2
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Current WR (Years)",
+      "gridPos": { "x": 0, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT ROUND(MIN(end_years)::numeric, 2) AS \"WR Years\" FROM runs WHERE campaign = '$campaign' AND completed = TRUE;"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 2, "color": { "mode": "fixed", "fixedColor": "green" } }, "overrides": [] }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Sum of Best Splits (Years)",
+      "gridPos": { "x": 4, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT ROUND(SUM(min_seg)::numeric, 2) AS \"Sum of Best\" FROM (SELECT rs.split_order, MIN(rs.segment_years) AS min_seg FROM run_splits rs JOIN runs r ON r.id = rs.run_id WHERE r.campaign = '$campaign' GROUP BY rs.split_order) s;"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 2, "color": { "mode": "fixed", "fixedColor": "yellow" } }, "overrides": [] }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Furthest Split Reached",
+      "gridPos": { "x": 8, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT COALESCE((SELECT split_label FROM run_splits rs JOIN runs r ON r.id = rs.run_id WHERE r.campaign = '$campaign' ORDER BY rs.split_order DESC, rs.ticks ASC LIMIT 1), 'None') AS \"Furthest\";"
+        }
+      ],
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "purple" } }, "overrides": [] }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Runs Evaluated",
+      "gridPos": { "x": 12, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT COUNT(*) AS \"Runs\" FROM runs WHERE campaign = '$campaign';"
+        }
+      ],
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" } }, "overrides": [] }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Optimization Waves",
+      "gridPos": { "x": 16, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT COALESCE(MAX(wave_num), 0) AS \"Waves\" FROM generations WHERE campaign = '$campaign';"
+        }
+      ],
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "orange" } }, "overrides": [] }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Sim Speed (game-yr/s)",
+      "gridPos": { "x": 20, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT ROUND(COALESCE(SUM(sim_years_per_sec), 0)::numeric, 2) AS \"Yr/s\" FROM (SELECT DISTINCT ON (worker_id) sim_years_per_sec FROM worker_heartbeats WHERE ts > now() - interval '90 seconds' ORDER BY worker_id, ts DESC) t;"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 2, "color": { "mode": "fixed", "fixedColor": "semi-dark-green" } }, "overrides": [] }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "LiveSplit Table: Current Best Run vs Gold Splits",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "WITH best_run AS (SELECT id FROM runs WHERE campaign = '$campaign' ORDER BY completed DESC, furthest_split_order DESC, end_ticks ASC LIMIT 1), gold AS (SELECT rs.split_order, rs.split_id, rs.split_label, MIN(rs.ticks) AS best_cum_ticks, MIN(rs.years) AS best_cum_years, MIN(rs.segment_years) AS gold_seg_years FROM run_splits rs JOIN runs r ON r.id = rs.run_id WHERE r.campaign = '$campaign' GROUP BY rs.split_order, rs.split_id, rs.split_label) SELECT g.split_order AS \"#\", g.split_label AS \"Split\", ROUND(br.years::numeric, 2) AS \"PB Cum (yr)\", ROUND(br.segment_years::numeric, 2) AS \"PB Seg (yr)\", ROUND(g.gold_seg_years::numeric, 2) AS \"Gold Seg (yr)\", ROUND((br.segment_years - g.gold_seg_years)::numeric, 2) AS \"Saveable (yr)\", ROUND(g.best_cum_years::numeric, 2) AS \"Fastest Ever (yr)\" FROM gold g LEFT JOIN run_splits br ON br.run_id = (SELECT id FROM best_run) AND br.split_id = g.split_id ORDER BY g.split_order;"
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Wave Convergence: Best vs Mean vs Sum of Best (Years)",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT created_at AS time, best_end_years AS \"Best End (yr)\", mean_end_years AS \"Mean End (yr)\", p90_end_years AS \"p90 Cursed (yr)\", sum_of_best_years AS \"Sum of Best (yr)\" FROM generations WHERE campaign = '$campaign' ORDER BY created_at;"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 2 }, "overrides": [] }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Split Times Across Runs (Years)",
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 8 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT r.created_at AS time, rs.split_label AS metric, rs.years AS value FROM run_splits rs JOIN runs r ON r.id = rs.run_id WHERE r.campaign = '$campaign' AND $__timeFilter(r.created_at) ORDER BY r.created_at;"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 2 }, "overrides": [] }
+    },
+    {
+      "id": 10,
+      "type": "xychart",
+      "title": "In-Game Trajectory: Kittens & Faith Bonus vs Game Year (Run A vs Run B)",
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT game_year, kittens AS \"Run A Kittens\", ROUND(faith_bonus_pct::numeric, 1) AS \"Run A Faith %\" FROM run_trajectories WHERE run_id = COALESCE(NULLIF('$run_a', '')::bigint, (SELECT id FROM runs WHERE campaign = '$campaign' ORDER BY completed DESC, furthest_split_order DESC, end_ticks ASC LIMIT 1)) ORDER BY game_year;"
+        },
+        {
+          "refId": "B",
+          "format": "table",
+          "rawSql": "SELECT game_year, kittens AS \"Run B Kittens\" FROM run_trajectories WHERE run_id = COALESCE(NULLIF('$run_b', '')::bigint, (SELECT id FROM runs WHERE campaign = '$campaign' ORDER BY id ASC LIMIT 1)) ORDER BY game_year;"
+        }
+      ],
+      "options": {
+        "seriesMapping": "auto",
+        "dims": { "x": "game_year" }
+      }
+    },
+    {
+      "id": 11,
+      "type": "xychart",
+      "title": "In-Game Production Rates vs Game Year (Run A)",
+      "gridPos": { "x": 0, "y": 20, "w": 12, "h": 8 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT game_year, ROUND(wood_rate::numeric, 2) AS \"Wood/s\", ROUND(minerals_rate::numeric, 2) AS \"Minerals/s\", ROUND(science_rate::numeric, 2) AS \"Science/s\", ROUND(iron_rate::numeric, 2) AS \"Iron/s\" FROM run_trajectories WHERE run_id = COALESCE(NULLIF('$run_a', '')::bigint, (SELECT id FROM runs WHERE campaign = '$campaign' ORDER BY completed DESC, furthest_split_order DESC, end_ticks ASC LIMIT 1)) ORDER BY game_year;"
+        }
+      ],
+      "options": {
+        "seriesMapping": "auto",
+        "dims": { "x": "game_year" }
+      }
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "RNG Variance by Seed (Multi-Seed Suite)",
+      "gridPos": { "x": 12, "y": 20, "w": 12, "h": 8 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT seed AS \"Seed\", COUNT(*) AS \"Runs\", ROUND(MIN(end_years)::numeric, 2) AS \"Best (yr)\", ROUND(AVG(end_years)::numeric, 2) AS \"Mean (yr)\", ROUND(AVG(cold_winters)::numeric, 1) AS \"Cold Winters\", ROUND(AVG(warm_springs)::numeric, 1) AS \"Warm Springs\", ROUND(AVG(meteors)::numeric, 1) AS \"Meteors\", ROUND(AVG(zebra_ti_hits)::numeric, 1) AS \"Zebra Ti Hits\", ROUND(AVG(starved_kittens)::numeric, 1) AS \"Starved\" FROM runs WHERE campaign = '$campaign' GROUP BY seed ORDER BY MIN(end_years) ASC;"
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] }
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Leaderboard: Top 20 Runs",
+      "gridPos": { "x": 0, "y": 28, "w": 16, "h": 8 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT id AS \"Run\", strategy_version AS \"Strategy\", category AS \"Cat\", candidate_label AS \"Candidate\", seed AS \"Seed\", completed AS \"Done\", furthest_split AS \"Furthest\", ROUND(end_years::numeric, 2) AS \"End (yr)\", kittens_peak AS \"Kittens\", ROUND(cap_waste_pct::numeric, 1) AS \"Cap Waste %\", starved_kittens AS \"Starved\", is_wr AS \"WR\" FROM runs WHERE campaign = '$campaign' ORDER BY completed DESC, furthest_split_order DESC, end_ticks ASC LIMIT 20;"
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Worker Telemetry (Throughput & Memory RSS MB)",
+      "gridPos": { "x": 16, "y": 28, "w": 8, "h": 8 },
+      "datasource": { "type": "postgres", "uid": "kittens_tas_pg" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, worker_id || ' yr/s' AS metric, sim_years_per_sec AS value FROM worker_heartbeats WHERE $__timeFilter(ts) ORDER BY ts;"
+        },
+        {
+          "refId": "B",
+          "format": "time_series",
+          "rawSql": "SELECT ts AS time, worker_id || ' RSS MB' AS metric, rss_mb AS value FROM worker_heartbeats WHERE $__timeFilter(ts) ORDER BY ts;"
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] }
+    }
+  ]
+}

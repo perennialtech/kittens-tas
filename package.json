@@ -1,0 +1,16 @@
+{
+  "name": "kittens-tas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "High-speed headless Kittens Game segmented speedrun and TAS optimizer with Grafana telemetry",
+  "scripts": {
+    "fetch-kg": "node scripts/fetch-kg.mjs",
+    "verify-engine": "node engine/verify.mjs",
+    "optimize": "node optimizer/run.mjs",
+    "benchmark": "node engine/benchmark.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}
