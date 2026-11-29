@@ -4,7 +4,7 @@
  * can mutate, cross over, and specialize policies per split segment.
  */
 
-export const STRATEGY_VERSION = "v04-storage-unblocker";
+export const STRATEGY_VERSION = "v05-unblock-science";
 
 export const DEFAULT_PARAMS = {
   // Decision cadence (in game ticks; 5 ticks = 1 real second)
@@ -699,11 +699,6 @@ function handlePurchases(inst, params) {
     if (inst.buyBuilding("barn")) return;
     if (inst.buyBuilding("warehouse")) return;
     if (inst.buyBuilding("harbor")) return;
-    // If barn itself is affordable-within-cap, save wood/minerals for it instead of spending elsewhere
-    const barnMeta = g.bld.get("barn");
-    if (barnMeta && barnMeta.unlocked && !isBlockedByCap(g, g.bld.getPrices("barn")) && bldVal(g, "barn") < params.targetBarns) {
-      return;
-    }
   }
 
   // 4. Core Building Ladder
@@ -715,16 +710,15 @@ function handlePurchases(inst, params) {
   // Keep workshops, academies, amphitheatres, and mines scaling together so no single building drains minerals/wood
   const wsVal = bldVal(g, "workshop");
   const mineCap = Math.min(params.targetMines, Math.max(4, wsVal * 2 + 4));
-  const acadCap = Math.min(params.targetAcademies, Math.max(3, wsVal * 2 + 2));
-  const libCap = Math.min(params.targetLibraries, bldVal(g, "academy") * 2 + 12);
+  const acadCap = Math.min(params.targetAcademies, Math.max(4, wsVal * 2 + 2));
+  const libCap = Math.min(params.targetLibraries, bldVal(g, "academy") * 2 + 14);
 
-  // Build ordered priority targets and SAVE for the first affordable-within-cap priority building
+  // Always ensure at least 1 library before anything else so science & techs immediately start flowing
+  if (bldVal(g, "library") < 2) {
+    inst.buyBuilding("library");
+  }
+
   const ladder = [
-    ["hut", params.targetHuts],
-    ["logHouse", params.targetLogHouses],
-    ["workshop", params.targetWorkshops],
-    ["amphitheatre", Math.min(params.targetAmphitheatres, 5)],
-    ["temple", Math.min(params.targetTemples, 4)],
     ...(needSciCap
       ? [
           ["observatory", params.targetObservatories],
@@ -733,14 +727,19 @@ function handlePurchases(inst, params) {
           ["biolab", params.targetBioLabs]
         ]
       : []),
+    ["workshop", params.targetWorkshops],
+    ["hut", params.targetHuts],
+    ["logHouse", params.targetLogHouses],
+    ["amphitheatre", Math.min(params.targetAmphitheatres, 5)],
+    ["temple", Math.min(params.targetTemples, 4)],
+    ["academy", acadCap],
+    ["library", libCap],
     ["lumberMill", params.targetLumberMills],
     ["mine", mineCap],
     ["barn", params.targetBarns],
     ["warehouse", params.targetWarehouses],
     ["harbor", params.targetHarbors],
     ["smelter", params.targetSmelters],
-    ["academy", acadCap],
-    ["library", libCap],
     ["observatory", params.targetObservatories],
     ["oilWell", params.targetOilWells],
     ["calciner", params.targetCalciners],
@@ -756,9 +755,7 @@ function handlePurchases(inst, params) {
     ["field", params.maxFields]
   ];
 
-  // Try to buy the highest-priority feasible building; if a top-5 priority building is unlocked
-  // and within storage cap (just waiting on minerals/wood), save for it rather than draining on lower items!
-  let savedForTop = false;
+  // Buy affordable buildings in priority order without deadlocking on an unaffordable top item
   for (let i = 0; i < ladder.length; i++) {
     const [name, cap] = ladder[i];
     const meta = g.bld.get(name);
@@ -766,14 +763,6 @@ function handlePurchases(inst, params) {
     const prices = g.bld.getPrices(name);
     if (isBlockedByCap(g, prices)) continue;
     if (inst.buyBuilding(name)) return;
-    // Save for our top critical bottleneck if it doesn't require crafted/unproduced resources
-    if (i < 6 && !savedForTop) {
-      const allProducing = prices.every((p) => resVal(g, p.name) >= p.val || resRate(g, p.name) > 0);
-      if (allProducing) {
-        savedForTop = true;
-        return;
-      }
-    }
   }
 }
 
