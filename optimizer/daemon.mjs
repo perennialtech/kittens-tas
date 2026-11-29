@@ -24,7 +24,7 @@ const WORKER_COUNT = Math.max(
 const MODE = process.env.OPTIMIZER_MODE || "continuous";
 const MAX_WAVES = Number(process.env.OPTIMIZER_MAX_WAVES) || 0;
 const WAVE_PAUSE_MS = Number(process.env.OPTIMIZER_WAVE_PAUSE_MS) || 2000;
-const MAX_TICKS = (Number(process.env.OPTIMIZER_MAX_YEARS) || 120) * 4000;
+const MAX_TICKS = (Number(process.env.OPTIMIZER_MAX_YEARS) || 75) * 4000;
 
 // Diverse fixed seed suite covering Cold Winters, Warm Springs, meteors, and Zebra titanium RNG
 const MULTI_SEEDS = [42, 1337, 2025, 7777];

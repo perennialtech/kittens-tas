@@ -4,7 +4,7 @@
  * can mutate, cross over, and specialize policies per split segment.
  */
 
-export const STRATEGY_VERSION = "v01-orbital-rush";
+export const STRATEGY_VERSION = "v03-balanced-scaling";
 
 export const DEFAULT_PARAMS = {
   // Decision cadence (in game ticks; 5 ticks = 1 real second)
@@ -155,8 +155,10 @@ const TECH_ORDER = [
   "mining",
   "animal",
   "metal",
+  "math",
   "construction",
   "engineering",
+  "civil",
   "currency",
   "writing",
   "philosophy",
@@ -174,8 +176,6 @@ const TECH_ORDER = [
   "mechanization",
   "electronics",
   "rocketry",
-  "civil",
-  "math",
   "drama",
   "acoustics",
   "biology"
@@ -516,12 +516,18 @@ function handleCrafting(inst, params) {
     if (amt > 0) inst.craft("blueprint", Math.min(amt, 4));
   }
 
-  // 3. Industrial overflow crafting
-  if (resVal(g, "wood") >= resMax(g, "wood") * params.craftCapRatio) {
+  // 3. Industrial overflow & demand-driven crafting (beams/slabs/plates/scaffolds/gears)
+  if (
+    resVal(g, "wood") >= resMax(g, "wood") * params.craftCapRatio ||
+    (bldVal(g, "warehouse") < 3 && resVal(g, "beam") < 20 && resVal(g, "wood") > 500)
+  ) {
     const amt = Math.max(1, Math.floor((resVal(g, "wood") * 0.35) / 175));
     inst.craft("beam", amt);
   }
-  if (resVal(g, "minerals") >= resMax(g, "minerals") * params.craftCapRatio) {
+  if (
+    resVal(g, "minerals") >= resMax(g, "minerals") * params.craftCapRatio ||
+    (bldVal(g, "warehouse") < 3 && resVal(g, "slab") < 10 && resVal(g, "minerals") > 600)
+  ) {
     const amt = Math.max(1, Math.floor((resVal(g, "minerals") * 0.35) / 250));
     inst.craft("slab", amt);
   }
@@ -664,16 +670,12 @@ function handlePurchases(inst, params) {
     }
   }
 
-  // 3. Storage Cap Unblocker for next tech (avoid spamming libraries past academy/observatory)
+  // 3. Storage Cap Unblocker for next tech (prioritize without starving core economy)
+  let needSciCap = false;
   if (nextTech && nextTech.prices) {
     const sciReq = nextTech.prices.find((p) => p.name === "science")?.val || 0;
     if (sciReq > resMax(g, "science")) {
-      inst.buyBuilding("observatory");
-      inst.buyBuilding("academy");
-      if (bldVal(g, "library") < params.targetLibraries) {
-        inst.buyBuilding("library");
-      }
-      inst.buyBuilding("biolab");
+      needSciCap = true;
     }
   }
 
@@ -683,30 +685,41 @@ function handlePurchases(inst, params) {
     inst.buyBuilding("field");
   }
 
-  // Keep workshops & academies keeping pace with mines/libraries so craft ratio & science scale
+  // Keep workshops, academies, amphitheatres, and mines scaling together so no single building drains minerals/wood
   const wsVal = bldVal(g, "workshop");
-  const mineCap = Math.min(params.targetMines, Math.max(4, wsVal * 3 + 2));
+  const mineCap = Math.min(params.targetMines, Math.max(4, wsVal * 2 + 4));
+  const acadCap = Math.min(params.targetAcademies, Math.max(3, wsVal * 2 + 2));
   const libCap = Math.min(params.targetLibraries, bldVal(g, "academy") * 2 + 12);
 
-  // Dynamic building targets
+  // Always prioritize kittens, craft ratio, culture (for manuscripts), and storage caps
   const ladder = [
     ["hut", params.targetHuts],
     ["logHouse", params.targetLogHouses],
     ["workshop", params.targetWorkshops],
-    ["academy", params.targetAcademies],
-    ["amphitheatre", params.targetAmphitheatres],
-    ["library", libCap],
-    ["mine", mineCap],
+    ["amphitheatre", Math.min(params.targetAmphitheatres, 5)],
+    ["temple", Math.min(params.targetTemples, 4)],
+    ...(needSciCap
+      ? [
+          ["observatory", params.targetObservatories],
+          ["academy", acadCap],
+          ["library", libCap],
+          ["biolab", params.targetBioLabs]
+        ]
+      : []),
     ["lumberMill", params.targetLumberMills],
-    ["smelter", params.targetSmelters],
+    ["mine", mineCap],
     ["barn", params.targetBarns],
     ["warehouse", params.targetWarehouses],
+    ["harbor", params.targetHarbors],
+    ["smelter", params.targetSmelters],
+    ["academy", acadCap],
+    ["library", libCap],
     ["observatory", params.targetObservatories],
     ["oilWell", params.targetOilWells],
     ["calciner", params.targetCalciners],
-    ["harbor", params.targetHarbors],
     ["aqueduct", params.targetAqueducts],
     ["pasture", params.targetPastures],
+    ["amphitheatre", params.targetAmphitheatres],
     ["temple", params.targetTemples],
     ["tradepost", params.targetTradeposts],
     ["mansion", params.targetMansions],
